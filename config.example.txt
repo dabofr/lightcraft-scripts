@@ -1,28 +1,39 @@
-# Settings for the LightCraft scripts. Copy this file as config.txt (the scripts do it for you
+# Settings for the photo scripts. Copy this file as config.txt (the scripts do it for you
 # on first run) and fill it in. Write Windows paths between single quotes: 'D:\Photos'.
 
 # Language of the scripts and of the window: "auto" (Windows language), "en", "fr"...
 # A language needs a file in the lang folder (lang/fr.json); missing texts stay in English.
 language = "auto"
 
-# lightcraft-cli.exe, installed next to LightCraft
+# Name of the application, as shown in the messages and the window
+app_name = "Chromaforge"
+
+# Its command-line program (chromaforge-cli.exe or lightcraft-cli.exe), installed next to it
 cli = 'C:\Program Files\ArtCraft\LightCraft\lightcraft-cli.exe'
 
-# Default LightCraft library folder (the one holding catalog.snap); the window can choose others
+# Default library folder (the one holding catalog.snap); the window can choose others
 library = 'C:\Users\YourName\Pictures\LightCraft Library\Main'
 
 # Default folder that holds all your photos (the scripts only work below it); the window
 # remembers one per library
-photos_root = 'D:\Photos'
+photos_root = 'S:\Photos\Lightroom\'
 
-# How the scripts reach LightCraft:
+# How the scripts reach the app:
 #   "auto"    = through the running app if it listens on its control port, else open the library
 #   "app"     = always through the running app
-#   "library" = always open the library directly (LightCraft must be closed)
+#   "library" = always open the library directly (the app must be closed)
 # The app listens when the environment variable LIGHTCRAFT_CONTROL_PORT is set (e.g. 7980)
-# or when started with:  lightcraft --control 7980
+# or when started with:  <app> --control 7980
 connection = "auto"
 control_port = 7980
+
+# How a raw and the JPG of the same name beside it are handled:
+#   "companions" = the JPG is the raw's companion (Chromaforge 26.49.1 and later, Lightroom's way):
+#                  one photo, one sidecar. The "Raw + JPG" group of the window starts folded and the
+#                  Chain does not offer its steps.
+#   "separate"   = two photos of their own: the "Raw + JPG" scripts (audit, stacks, mirror) are
+#                  shown unfolded and offered in the Chain.
+raw_jpeg = "companions"
 
 # Keyword branches used by lc_places.py and lc_audit.py (with the trailing |)
 places_branch = "Places|"
@@ -33,3 +44,7 @@ places_table = "places_table.csv"
 
 # Subfolder (next to the scripts) where CSV files and logs are written
 output_folder = "Output"
+
+# Files kept per kind in the output folder (the older ones are removed when a new one is written;
+# half as many for big files; xmp_backup zips are never removed). 0 = keep everything.
+output_keep = 5

@@ -33,6 +33,20 @@ pause
 exit /b 1
 
 :run
+rem pywin32 (optional) gives the Windows folder selector with several folders at once.
+rem Tried once only: .state\pywin32_tried remembers it (delete that file to try again).
+"%PY%python.exe" -c "import win32com.shell" >nul 2>nul
+if not errorlevel 1 goto :launch
+if exist "%~dp0.state\pywin32_tried" goto :launch
+if not exist "%~dp0.state" mkdir "%~dp0.state"
+echo.>"%~dp0.state\pywin32_tried"
+where uv >nul 2>nul
+if errorlevel 1 goto :pipinst
+uv pip install --quiet --python "%PY%python.exe" --break-system-packages pywin32 >nul 2>nul
+goto :launch
+:pipinst
+"%PY%python.exe" -m pip install --quiet pywin32 >nul 2>nul
+:launch
 start "" "%PY%pythonw.exe" "%~dp0lc_gui.py"
 exit /b 0
 

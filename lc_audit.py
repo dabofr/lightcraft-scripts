@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """READ-ONLY audit of RAW / JPG consistency and of places. Only writes CSV files.
-   uv run lc_audit.py
+   uv run lc_audit.py   (several folders: --FOLDERS=a --FOLDERS=b)
 
 Writes:
   audit_pairs.csv    one line per pair whose keywords, place fields, rating or flag differ
@@ -12,6 +12,7 @@ from lc_common import (_, options, write_csv, relative, run, photos_by_folder, p
 
 # ---------------------------------------------------------------------------------- settings
 FOLDER = r"D:\Photos"     # folder to audit, subfolders included
+FOLDERS = []               # several folders instead (subfolders included); empty = FOLDER only
 PLACES = True              # False: pairs only (fast)
 # -------------------------------------------------------------------------------------------
 options(globals())         # settings possibly given on the command line (GUI)
@@ -32,7 +33,13 @@ def details(ids):
 
 
 def main():
-    pf = photos_by_folder(FOLDER)
+    pf, seen = {}, set()
+    for f in (FOLDERS or [FOLDER]):          # a photo met twice (overlapping folders) counts once
+        for d, ps in photos_by_folder(f).items():
+            fresh = [p for p in ps if p["id"] not in seen]
+            seen.update(p["id"] for p in fresh)
+            if fresh:
+                pf.setdefault(d, []).extend(fresh)
     every = [p for ps in pf.values() for p in ps]
     print(_("{count} photos", count=len(every)))
     det = details([p["id"] for p in every]) if PLACES else {}

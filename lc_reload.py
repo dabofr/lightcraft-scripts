@@ -9,6 +9,8 @@ from lc_common import _, options, CONNECTED, APPLY, run, one, photos_by_folder, 
 # ---------------------------------------------------------------------------------- settings
 FOLDER = r"D:\Photos"     # folder to process, subfolders included
 TARGET = "all"             # "all" or "raw"
+ONLY_MISSING = True        # only the photos without a camera name (False: every photo targeted)
+                           # NB: in Chromaforge a reload also turns lens correction on for untouched photos
 BATCH = 200
 # -------------------------------------------------------------------------------------------
 options(globals())         # settings possibly given on the command line (GUI)
@@ -18,7 +20,10 @@ if CONNECTED:              # through the open app, each command must finish with
 
 def main():
     pf = photos_by_folder(FOLDER)
-    ids = sorted(p["id"] for ps in pf.values() for p in ps if TARGET == "all" or p["kind"] == "raw")
+    ids = sorted(p["id"] for ps in pf.values() for p in ps if (TARGET == "all" or p["kind"] == "raw")
+                 and not (ONLY_MISSING and (p.get("camera") or "").strip()))
+    if ONLY_MISSING:
+        print(_("Only the photos without a camera name (the lens cannot be checked beforehand)."))
     before = (one("faces.unnamed") or {}).get("total")
     print(_("{count} photos to reload ({target}); unnamed faces now: {faces}",
             count=len(ids), target=TARGET, faces=before))
@@ -36,7 +41,7 @@ def main():
             print(_("  batch FAILED: {error}", error=x.get("error")))
         print("  %d / %d" % (done, len(ids)))
     after = (one("faces.unnamed") or {}).get("total")
-    print(_("Done: {count} reloaded according to LightCraft, {failed} batches failed.",
+    print(_("Done: {count} reloaded according to {app}, {failed} batches failed.",
             count=reloaded, failed=failed))
     print(_("Unnamed faces: {before} before, {after} after.", before=before, after=after))
 

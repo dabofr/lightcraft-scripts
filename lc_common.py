@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-r"""Shared helpers for the LightCraft scripts. Keep this file next to the scripts.
+r"""Shared helpers for the photo scripts. Keep this file next to the scripts.
 
 Settings that depend on your machine live in config.txt (created from config.example.txt on
 first run). Every script runs as a DRY RUN by default and only changes something with --apply:
@@ -9,14 +9,15 @@ Settings written at the top of a script can be overridden on the command line (t
 GUI passes them):
     uv run lc_relink.py --FOLDER="D:\Photos\2026\10" --TARGET=all
 
-Only one program at a time can open a LightCraft library. If LightCraft is running and listens
+Only one program at a time can open a library. If the app is running and listens
 on its control port, the scripts send their commands to it; otherwise they open the library
-themselves (LightCraft must then be closed).
+themselves (the app must then be closed).
 """
 import datetime
 import json
 import locale
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -52,17 +53,22 @@ def _load_config():
 
 CONFIG, CONFIG_CREATED = _load_config()
 CLI = CONFIG.get("cli", "")
+APP = str(CONFIG.get("app_name", "Chromaforge")).strip() or "Chromaforge"   # name shown in the messages
+OUTPUT_KEEP = int(CONFIG.get("output_keep", 5))   # files kept per kind in the output folder (0 = all)
 # the GUI passes the chosen library and photos root through these variables
 LIBRARY = os.environ.get("LC_LIBRARY") or CONFIG.get("library", "")
 _root = os.environ.get("LC_PHOTOS_ROOT") or CONFIG.get("photos_root", "")
 ROOT = os.path.normpath(_root) if _root else ""
-ROOT_FILTER = ROOT.replace("\\", "/")          # the root as LightCraft declares folders
+ROOT_FILTER = ROOT.replace("\\", "/")          # the root as the app declares folders
 CONNECTION = CONFIG.get("connection", "auto")   # "auto", "app" or "library"
 PORT = ("127.0.0.1", int(CONFIG.get("control_port", 7980)))
 PLACES_BRANCH = CONFIG.get("places_branch", "Places|")
 MUSEUMS_BRANCH = CONFIG.get("museums_branch", "Type|Museums|")
 PLACES_TABLE = os.path.join(HERE, CONFIG.get("places_table", "places_table.csv"))
 OUTPUT_DIR = os.path.join(HERE, CONFIG.get("output_folder", "Output"))
+# "companions" (a JPG beside its raw belongs to it) or "separate" (two photos)
+RAW_JPEG = "separate" if str(CONFIG.get("raw_jpeg", "companions")).lower().startswith("sep") \
+    else "companions"
 PAGE = 2000                                     # photos per listing request
 
 APPLY = "--apply" in sys.argv
@@ -102,12 +108,15 @@ if LANGUAGE != "en":
 def _(text, **values):
     """Translated text (English if no translation exists), with {named} values filled in."""
     t = _TRANSLATIONS.get(text) or text
-    return t.format(**values) if values else t
+    if values or "{app}" in t:
+        values.setdefault("app", APP)      # {app} = the name of the application, from config.txt
+        return t.format(**values)
+    return t
 
 
 # ------------------------------------------------------------------------- connection to LC
 def app_running():
-    """Is LightCraft running and listening on its control port?"""
+    """Is the app running and listening on its control port?"""
     import socket
     try:
         with socket.create_connection(PORT, timeout=0.5):
@@ -126,10 +135,10 @@ def same_path(a, b):
 
 def check_setup():
     if CONFIG_CREATED:
-        sys.exit(_("STOP: config.txt has just been created from the example. Edit it (LightCraft "
+        sys.exit(_("STOP: config.txt has just been created from the example. Edit it ({app} "
                    "CLI, library, photos root), then run again."))
     if not CLI or not os.path.isfile(CLI):
-        sys.exit(_("STOP: lightcraft-cli not found at {path}. Set 'cli' in config.txt.", path=CLI))
+        sys.exit(_("STOP: {app} command-line program not found at {path}. Set 'cli' in config.txt.", path=CLI))
     if not ROOT:
         sys.exit(_("STOP: no photos root: set 'photos_root' in config.txt or choose it in the window."))
     if CONNECTED:
@@ -137,8 +146,8 @@ def check_setup():
         info = one("library.info") or {}
         opened = info.get("path") if isinstance(info, dict) else None
         if opened and LIBRARY and not same_path(opened, LIBRARY):
-            sys.exit(_("STOP: LightCraft has another library open ({opened}) than the one chosen "
-                       "({chosen}). Open the right one, or close LightCraft.", opened=opened, chosen=LIBRARY))
+            sys.exit(_("STOP: {app} has another library open ({opened}) than the one chosen "
+                       "({chosen}). Open the right one, or close {app}.", opened=opened, chosen=LIBRARY))
     elif not os.path.isdir(LIBRARY):
         sys.exit(_("STOP: library not found at {path}.", path=LIBRARY))
     recover_sidecars()
@@ -151,8 +160,8 @@ def options(g):
     called by another one ignores options that are not its own)."""
     main = g.get("__name__") == "__main__"
     if main:
-        print(_("Link: LightCraft is open (port {port}) - keep its window visible", port=PORT[1])
-              if CONNECTED else _("Link: library opened directly (LightCraft must be closed)"))
+        print(_("Link: {app} is open (port {port}) - keep its window visible", port=PORT[1])
+              if CONNECTED else _("Link: library opened directly ({app} must be closed)"))
         check_setup()
     lists, seen = {}, []
     for arg in sys.argv[1:]:
@@ -199,10 +208,10 @@ def run(steps, tolerate_failures=True):
     if len(lines) != len(steps):
         print(r.stderr[-2000:])
         if CONNECTED:
-            sys.exit(_("STOP: {got} replies for {sent} commands through the open LightCraft. Was "
-                       "LightCraft closed meanwhile?", got=len(lines), sent=len(steps)))
+            sys.exit(_("STOP: {got} replies for {sent} commands through the open {app}. Was "
+                       "{app} closed meanwhile?", got=len(lines), sent=len(steps)))
         sys.exit(_("STOP: {got} replies for {sent} commands. Is the library already open elsewhere "
-                   "(LightCraft started without its control port, or another program)?",
+                   "({app} started without its control port, or another program)?",
                    got=len(lines), sent=len(steps)))
     if not tolerate_failures:
         for s, x in zip(steps, lines):
@@ -217,7 +226,7 @@ def one(command, params=None):
 
 
 def command_doc(ident):
-    """Parameter documentation of a command, as the installed LightCraft describes it."""
+    """Parameter documentation of a command, as the installed app describes it."""
     r = subprocess.run([CLI, "commands", "--json"], capture_output=True, encoding="utf-8", errors="replace")
     try:
         for c in json.loads(r.stdout):
@@ -236,7 +245,25 @@ def folder_filter(folder):
     return ROOT_FILTER if rel == "." else ROOT_FILTER + "/" + rel.replace("\\", "/")
 
 
+CACHE_LISTING = False     # the chain switches it on: its steps then share one listing of the folder
+_LISTING = {}             # normalised folder -> (catalogue counter, result)
+
+
 def photos_by_folder(folder):
+    """With CACHE_LISTING, a folder listed again while the catalogue's change counter is the same is
+    not read again (one cheap library.info instead of the whole listing)."""
+    key = os.path.normcase(os.path.normpath(folder))
+    seq = catalog_seq() if CACHE_LISTING else None
+    hit = _LISTING.get(key)
+    if seq is not None and hit and hit[0] == seq:
+        return {d: list(ps) for d, ps in hit[1].items()}
+    result = _list_folder(folder)
+    if seq is not None:
+        _LISTING[key] = (seq, result)
+    return {d: list(ps) for d, ps in result.items()}
+
+
+def _list_folder(folder):
     """{exact folder: [photos]} for the folder and its subfolders (trash and virtual copies
     excluded). Each photo belongs to the deepest folder that holds it."""
     folder = os.path.normpath(folder)
@@ -270,6 +297,24 @@ def photos_by_folder(folder):
             sys.exit(_("STOP: incomplete list for {folder} ({got} of {total})",
                        folder=d, got=received[d], total=totals[d]))
     return result
+
+
+def marks_in(folder):
+    """{id: (rating, flag)} of the photos of a folder, subfolders included: taken before and after a
+    step that may write stars or flags, the difference gives the photos really changed."""
+    flt = {"libraryFolder": folder_filter(os.path.normpath(folder))}
+    total = one("catalog.query", {"filter": flt, "limit": 1})["total"]
+    result = {}
+    steps = [{"command": "catalog.query", "params": {"filter": flt, "offset": o, "limit": PAGE}}
+             for o in range(0, total, PAGE)]
+    for x in run(steps, tolerate_failures=False):
+        for p in x["result"]["photos"]:
+            result[p["id"]] = (p.get("rating"), p.get("flag"))
+    return result
+
+
+def changed_marks(before, after):
+    return sorted(i for i, m in after.items() if before.get(i, m) != m)
 
 
 def pairs(photos):
@@ -311,8 +356,41 @@ def output(name):
     while os.path.exists(os.path.join(OUTPUT_DIR, "%s %s %d%s" % (base, day, n, ext))):
         n += 1
     path = os.path.join(OUTPUT_DIR, "%s %s %d%s" % (base, day, n, ext))
+    prune_outputs(base, ext)
     print(_("File: {path}", path=os.path.relpath(path, HERE)))
     return path
+
+
+_OUTPUT_NAME = re.compile(r"^(?P<base>.+) (?P<day>\d{4}-\d{2}-\d{2}) (?P<n>\d+)(?P<ext>\.[^.]+)$")
+BIG_OUTPUT = 5 * 1024 * 1024
+
+
+def prune_outputs(base, ext):
+    """Before a new "base day n.ext" is written, removes the older ones of the same kind so that,
+    with the new one, OUTPUT_KEEP remain (half as many when they are big: 5 MB or more). Only files
+    named like those of output() are concerned; safety backups (xmp_backup...) are never removed."""
+    keep = OUTPUT_KEEP
+    if keep <= 0 or base.startswith("xmp_backup"):
+        return
+    found = []
+    for name in os.listdir(OUTPUT_DIR):
+        m = _OUTPUT_NAME.match(name)
+        if m and m["base"] == base and m["ext"] == ext and os.path.isfile(os.path.join(OUTPUT_DIR, name)):
+            found.append((m["day"], int(m["n"]), name))
+    found.sort()
+    if found and os.path.getsize(os.path.join(OUTPUT_DIR, found[-1][2])) >= BIG_OUTPUT:
+        keep = max(1, keep // 2)
+    old = found[:max(0, len(found) - (keep - 1))]
+    removed = 0
+    for _day, _n, name in old:
+        try:
+            os.unlink(os.path.join(OUTPUT_DIR, name))
+            removed += 1
+        except OSError:                # open in another program: left for next time
+            pass
+    if removed:
+        print(_("Output folder: {count} older {kind} files removed (the last {keep} are kept).",
+                count=removed, kind=base + ext, keep=keep))
 
 
 def write_csv(name, header, rows):
@@ -332,7 +410,7 @@ PLANS_DIR = os.path.join(OUTPUT_DIR, ".plans")
 
 
 def catalog_seq():
-    """The catalogue's change counter, or None if this LightCraft does not give it."""
+    """The catalogue's change counter, or None if this version of the app does not give it."""
     try:
         x = run([{"command": "library.info", "params": {}}])[0]
     except SystemExit:
@@ -398,7 +476,7 @@ def file_hash(path):
 # Measured on a real library: with automatic writing on, writing the sidecar takes about 80 % of
 # the time of a metadata change, and one grouped explicit write costs about half as much per photo.
 # So the big scripts switch automatic writing off, remember the photos they change, write their
-# sidecars in one go at the end, and switch it back on WHATEVER HAPPENS. LightCraft does NOT catch
+# sidecars in one go at the end, and switch it back on WHATEVER HAPPENS. The app does NOT catch
 # up on its own when automatic writing is switched back on (tested), hence the list of photos and a
 # marker file: if a script is killed meanwhile, the next script to run finishes the job first.
 STATE_DIR = os.path.join(HERE, ".state")
@@ -464,8 +542,10 @@ class DeferredSidecars:
 
     def add(self, ids):
         if self.active:
-            self.ids.update(ids)
-            self._save()               # saved BEFORE the change, so nothing is lost on a crash
+            new = set(ids) - self.ids
+            if new:                    # a photo already remembered costs no new write
+                self.ids.update(new)
+                self._save()           # saved BEFORE the change, so nothing is lost on a crash
 
     def _save(self):
         with open(_marker(), "w", encoding="utf-8") as f:
